@@ -12,7 +12,7 @@ const RESOURCES = {
       pull: { usage: 'pull <name> [--json]', description: 'Pull a Discovery pattern definition (ndl)' },
       test: { usage: 'test <name> --target <ip>', description: '[shim] Test a Discovery pattern against a target IP' },
       results: { usage: 'results <ecc>', description: '[shim] Show pattern execution results for an ECC queue record' },
-      operations: { usage: 'operations <name> [--limit <n>]', description: '[shim] List operations inside a Discovery pattern' },
+      operations: { usage: 'operations <name> [--limit <n>] [--json]', description: 'List step operations inside a Discovery pattern (parsed from ndl)' },
       parsing_strategies: { usage: 'parsing_strategies <name> [--limit <n>]', description: '[shim] List parsing strategies inside a Discovery pattern' },
     },
   },
@@ -140,6 +140,7 @@ function printRootHelp() {
   console.log('\nLive commands:');
   console.log('  jsn discovery <resource> list [--limit <n>] [--query <q>] [--json]');
   console.log('  jsn discovery patterns pull <name> [--json]');
+  console.log('  jsn discovery patterns operations <name> [--limit <n>] [--json]');
   console.log('  jsn discovery runs why <discovery_number> [--json]');
 }
 
@@ -234,6 +235,44 @@ if (name === 'patterns' && second === 'pull') {
   process.exit(0);
 }
 
+// `jsn discovery patterns operations <name> [--limit <n>]`
+if (name === 'patterns' && second === 'operations') {
+  const { positionals, flags } = parseFlags(rest);
+  const patternName = positionals[0];
+  if (!patternName) {
+    console.error('Usage: jsn discovery patterns operations <name> [--limit <n>] [--json]');
+    process.exit(2);
+  }
+  const data = runJsn([
+    'records', 'list',
+    '--table', 'sa_pattern',
+    '--query', `name=${patternName}`,
+    '--fields', 'sys_id,name,ci_type,ndl',
+    '--limit', '1',
+  ]);
+  const record = data.records?.[0];
+  if (!record) {
+    console.error(`Pattern not found: ${patternName}`);
+    process.exit(1);
+  }
+  const ndl = String(record.ndl || '');
+  const steps = [];
+  const stepRe = /step\s*\{\s*name\s*=\s*"([^"]*)"\s*(?:comment\s*=\s*"[^"]*"\s*)?([a-zA-Z0-9_]+)\s*\{/g;
+  let match;
+  while ((match = stepRe.exec(ndl)) !== null) {
+    steps.push({ index: steps.length + 1, name: match[1], operation: match[2] });
+  }
+  const limit = flags.limit ? Math.max(1, Number.parseInt(flags.limit, 10) || steps.length) : steps.length;
+  const shown = steps.slice(0, limit);
+  if (flags.json) {
+    console.log(JSON.stringify({ pattern: record.name, sys_id: record.sys_id, total: steps.length, operations: shown }, null, 2));
+  } else {
+    console.log(`${record.name} (${record.sys_id}) — ${shown.length} of ${steps.length} operations`);
+    printTable(shown, ['index', 'name', 'operation']);
+  }
+  process.exit(0);
+}
+
 // `jsn discovery runs why <discovery_number>`
 if (name === 'runs' && second === 'why') {
   const { positionals, flags } = parseFlags(rest);
@@ -254,6 +293,13 @@ if (name === 'runs' && second === 'why') {
     console.error(`Discovery run not found: ${number}`);
     process.exit(1);
   }
+  const devicesData = runJsn([
+    'records', 'list',
+    '--table', 'discovery_device_history',
+    '--query', `status=${status.sys_id}`,
+    '--fields', 'source,classification,last_state,cmdb_ci',
+    '--limit', '20',
+  ]);
   const logsData = runJsn([
     'records', 'list',
     '--table', 'discovery_log',
@@ -261,13 +307,29 @@ if (name === 'runs' && second === 'why') {
     '--fields', 'level,source,message,created_on',
     '--limit', '50',
   ]);
+  const eccData = runJsn([
+    'records', 'list',
+    '--table', 'ecc_queue',
+    '--query', `agent_correlator=${status.sys_id}^ORDERBYsys_created_on`,
+    '--fields', 'sys_id,sys_created_on,queue,topic,name,state,error_string',
+    '--limit', '50',
+  ]);
   if (flags.json) {
-    console.log(JSON.stringify({ status, logs: logsData.records ?? [] }, null, 2));
+    console.log(JSON.stringify({
+      status,
+      devices: devicesData.records ?? [],
+      logs: logsData.records ?? [],
+      ecc_queue: eccData.records ?? [],
+    }, null, 2));
   } else {
     console.log(`Discovery ${status.number} — state: ${status.state || 'unknown'}`);
     if (status.description) console.log(`Description: ${status.description}`);
+    console.log(`\nDevices (${devicesData.count}):`);
+    printTable(devicesData.records ?? [], ['source', 'classification', 'last_state', 'cmdb_ci']);
     console.log(`\nLogs (${logsData.count}):`);
     printTable(logsData.records ?? [], ['created_on', 'level', 'source', 'message']);
+    console.log(`\nECC Queue (${eccData.count}):`);
+    printTable(eccData.records ?? [], ['sys_created_on', 'queue', 'topic', 'name', 'state', 'error_string']);
   }
   process.exit(0);
 }
