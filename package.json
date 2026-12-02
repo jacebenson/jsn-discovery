@@ -4,7 +4,8 @@
   "type": "module",
   "description": "JSN extension for ServiceNow ITOM Discovery (patterns, classifiers, probes, runs, identifiers)",
   "bin": {
-    "jsn-discovery": "./bin/jsn-discovery.js"
+    "jsn-discovery": "./bin/jsn-discovery.js",
+    "jsn-disco": "./bin/jsn-discovery.js"
   },
   "keywords": [
     "servicenow",

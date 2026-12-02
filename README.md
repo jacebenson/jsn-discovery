@@ -1,6 +1,6 @@
 # jsn-discovery
 
-A `jsn` extension for ServiceNow ITOM Discovery. Currently shimmed with `console.log` stubs while designing the command surface.
+A `jsn` extension for ServiceNow ITOM Discovery (available as both `jsn discovery` and `jsn disco`). Currently shimmed with `console.log` stubs while designing the command surface.
 
 ## Resources
 
